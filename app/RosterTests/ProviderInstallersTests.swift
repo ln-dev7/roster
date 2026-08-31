@@ -112,4 +112,36 @@ final class ProviderInstallersTests: XCTestCase {
             in: "# notify = [\"commented-out\"]\n"
         ), "a commented notify is no notify")
     }
+
+    func testCodexNotifyStaysTopLevelAboveTables() {
+        let block = "notify = [\"/Users/me/.roster/roster-hook.sh\", \"codex\"]"
+
+        // Config whose last section is a table (e.g. an MCP server). The bare
+        // `notify` must be inserted ABOVE the table: appended after the header
+        // it would become `mcp_servers.everything.notify` and Codex, which only
+        // reads a document-root `notify`, would never see it.
+        let withTable = """
+        model = "o4-mini"
+
+        [mcp_servers.everything]
+        command = "npx"
+        """
+        let out = CodexInstaller.insertingAtRoot(block, into: withTable)
+        let lines = out.components(separatedBy: "\n")
+        let notifyIdx = lines.firstIndex { $0.hasPrefix("notify") }
+        let tableIdx = lines.firstIndex { $0.hasPrefix("[") }
+        XCTAssertNotNil(notifyIdx, "notify must be written")
+        XCTAssertNotNil(tableIdx, "the table header must be preserved")
+        XCTAssertLessThan(
+            notifyIdx!, tableIdx!,
+            "notify must precede the first table header to stay a root key"
+        )
+
+        // A flat config (no tables) still gets the key.
+        XCTAssertTrue(
+            CodexInstaller.insertingAtRoot(block, into: "model = \"o4-mini\"\n")
+                .contains("notify = ["),
+            "notify is still written when the config has no tables"
+        )
+    }
 }
