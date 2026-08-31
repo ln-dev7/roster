@@ -324,6 +324,27 @@ enum CodexInstaller {
         }
     }
 
+    /// Places `block` as a document-root TOML entry. A bare key written after a
+    /// `[table]` header belongs to that table, so appending at end-of-file would
+    /// scope our `notify` into the file's last table (commonly an
+    /// `[mcp_servers.*]` block) and Codex would never see it. The block is
+    /// inserted just above the first table header instead; a file with no tables
+    /// (or an empty file) simply gets the block appended.
+    static func insertingAtRoot(_ block: String, into text: String) -> String {
+        if text.isEmpty { return block + "\n" }
+        let lines = text.components(separatedBy: "\n")
+        guard let idx = lines.firstIndex(where: {
+            $0.trimmingCharacters(in: .whitespaces).hasPrefix("[")
+        }) else {
+            return text + "\n\n" + block + "\n"
+        }
+        var head = Array(lines[..<idx])
+        if head.last?.trimmingCharacters(in: .whitespaces).isEmpty == false {
+            head.append("")
+        }
+        return (head + [block, ""] + Array(lines[idx...])).joined(separator: "\n")
+    }
+
     static func install(at url: URL = defaultConfigURL) throws {
         try HelperScript.install()
         let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
@@ -333,12 +354,11 @@ enum CodexInstaller {
         }
         try backup(url)
         let block = """
-
         # Added by Roster.app — appends turn events to Roster's spool.
         # Safe to remove; Roster re-adds it on the next Connect.
         notify = ["\(HelperScript.url.path)", "codex"]
         """
-        let updated = text.isEmpty ? String(block.dropFirst()) : text + block + "\n"
+        let updated = insertingAtRoot(block, into: text)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
