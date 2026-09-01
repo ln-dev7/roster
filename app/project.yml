@@ -138,6 +138,7 @@ targets:
       - path: Roster/Data/ClaudeConfigRoots.swift
       - path: Roster/Data/CursorTranscripts.swift
       - path: Roster/Data/WorkspaceActions.swift
+      - path: Roster/Data/ProcessLiveness.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lndev.roster.tests

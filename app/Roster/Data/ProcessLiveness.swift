@@ -80,8 +80,41 @@ enum ProcessLiveness {
         guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
         var buffer = [UInt8](repeating: 0, count: size)
         guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
-        let strings = buffer.dropFirst(MemoryLayout<Int32>.size)
-            .map { $0 == 0 ? UInt8(ascii: " ") : $0 }
-        return String(decoding: strings, as: UTF8.self)
+        return parseArguments(from: buffer)
+    }
+
+    /// Exec path + argv from a KERN_PROCARGS2 buffer — stopping BEFORE the
+    /// environment. The layout is `argc` (Int32), the exec path, NUL padding,
+    /// then exactly `argc` argv strings, and only *then* the environment block.
+    /// The environment must not be part of the searchable string: a shell that
+    /// merely inherited `PATH=…/.claude/…` (near-universal once Claude Code is
+    /// installed) is not a `claude` process, and matching its env would keep
+    /// dead desks alive and resurrect just-quit sessions — the exact "hearsay"
+    /// this type exists to rule out. The previous version mapped every NUL to a
+    /// space and returned the whole remainder, so it searched envp too.
+    static func parseArguments(from buffer: [UInt8]) -> String? {
+        let headerSize = MemoryLayout<Int32>.size
+        guard buffer.count > headerSize else { return nil }
+        // argc is a little-endian Int32 (every Apple platform is little-endian).
+        let argc = Int(buffer[0]) | Int(buffer[1]) << 8
+            | Int(buffer[2]) << 16 | Int(buffer[3]) << 24
+        var index = headerSize
+        let end = buffer.count
+        func nextString() -> String? {
+            guard index < end else { return nil }
+            var stop = index
+            while stop < end, buffer[stop] != 0 { stop += 1 }
+            defer { index = stop + 1 }
+            return String(decoding: buffer[index..<stop], as: UTF8.self)
+        }
+        guard let execPath = nextString() else { return nil }
+        while index < end, buffer[index] == 0 { index += 1 }   // skip NUL padding
+        var parts = [execPath]
+        var remaining = max(0, argc)
+        while remaining > 0, let argument = nextString() {
+            parts.append(argument)
+            remaining -= 1
+        }
+        return parts.joined(separator: " ")
     }
 }
